@@ -20,6 +20,7 @@
   const endOverlay = document.getElementById("end-overlay");
   const startBtn = document.getElementById("start-btn");
   const resumeBtn = document.getElementById("resume-btn");
+  const muteBtn = document.getElementById("mute-btn");
   const pauseBtn = document.getElementById("pause-btn");
   const restartBtn = document.getElementById("restart-btn");
   const nextLevelBtn = document.getElementById("next-level-btn");
@@ -109,6 +110,7 @@
     score: 0,
     hudFrozen: false,
     paused: false,
+    muted: false,
     time: 0,
     phaseTimer: PREP_DURATION,
     stormIntensity: 0,
@@ -317,6 +319,58 @@
     updateHUD();
   }
 
+  // Lazy Web Audio cues (initialized only after user gesture)
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (audioCtx) return audioCtx;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    audioCtx = new AudioCtor();
+    return audioCtx;
+  }
+
+  function playCue(type) {
+    if (state.muted) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    if (ac.state === "suspended") ac.resume().catch(() => {});
+
+    const now = ac.currentTime;
+    const playTone = (freq, endFreq, startOffset, dur, wave, gainPeak) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      if (endFreq && endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOffset + dur);
+      }
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + dur + 0.02);
+    };
+
+    if (type === "valid") {
+      playTone(520, 740, 0, 0.12, "triangle", 0.08);
+    } else if (type === "warning") {
+      playTone(220, 180, 0, 0.1, "sawtooth", 0.06);
+      playTone(190, 150, 0.12, 0.1, "sawtooth", 0.05);
+    } else if (type === "complete") {
+      playTone(523, 523, 0, 0.14, "triangle", 0.09);
+      playTone(659, 659, 0.1, 0.14, "triangle", 0.09);
+      playTone(784, 784, 0.2, 0.22, "triangle", 0.1);
+    }
+  }
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    if (muteBtn) muteBtn.textContent = state.muted ? "[M] SFX: OFF" : "[M] SFX: ON";
+  }
+
   function togglePause() {
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") return;
     state.paused = !state.paused;
@@ -408,6 +462,7 @@
       );
       if (inActiveWindLane) {
         addFloatingText(dx, dy - 18, "Gusts! Use Stone [2]", "#ef5d58");
+        playCue("warning");
         return false;
       }
     }
@@ -415,12 +470,14 @@
     if (kind === "wall") {
       if (state.resources.wood < 3) {
         addFloatingText(state.player.x, state.player.y - 22, "Need 3 Wood", "#ef5d58");
+        playCue("warning");
         return false;
       }
       state.resources.wood -= 3;
     } else if (kind === "sandbag") {
       if (state.resources.stone < 2) {
         addFloatingText(state.player.x, state.player.y - 22, "Need 2 Stone", "#ef5d58");
+        playCue("warning");
         return false;
       }
       state.resources.stone -= 2;
@@ -441,6 +498,7 @@
 
     state.stats.defensesBuilt += 1;
     addFloatingText(dx, dy - 16, kind === "wall" ? "Wood Wall Built" : "Stone Barrier Built", "#f4b942");
+    playCue("valid");
 
     // Complete tutorial once the player builds their first defense
     if (state.mode === "tutorial" && state.tutorialStep === "build") {
@@ -448,6 +506,7 @@
       state.mode = "prep";
       state.phaseTimer = PREP_DURATION;
       addFloatingText(CENTER_X, CENTER_Y - 58, "Tutorial Complete! Prep Begins", "#45d19d");
+      playCue("complete");
     }
     updateHUD();
     return true;
@@ -497,12 +556,14 @@
       if (nextLevelBtn) {
         nextLevelBtn.classList.toggle("hidden", state.level >= 2);
       }
+      playCue("complete");
     } else {
       endEyebrowEl.textContent = "OBJECTIVE FAILED";
       endTitleEl.textContent = "LOST TO THE STORM";
       endSummaryEl.textContent =
         failureReason || "The gale tore through your defenses. Try gathering faster before landfall.";
       if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
+      playCue("warning");
     }
 
     endStatsEl.innerHTML = `
@@ -1190,6 +1251,7 @@
       resetGame(2);
     },
     pause: () => togglePause(),
+    mute: () => toggleMute(),
     buildWall: () => buildDefense("wall"),
     buildStone: () => buildDefense("sandbag"),
     reinforce: () => reinforceShelter(),
@@ -1227,6 +1289,11 @@
       return;
     }
 
+    if (e.code === "KeyM") {
+      dispatchAction("mute");
+      return;
+    }
+
     if (state.paused) return;
 
     if (state.mode === "tutorial" || state.mode === "prep" || state.mode === "storm") {
@@ -1249,6 +1316,7 @@
   // Pointer bindings mapped to the exact same actions
   startBtn.addEventListener("click", () => dispatchAction("start"));
   resumeBtn.addEventListener("click", () => dispatchAction("pause"));
+  if (muteBtn) muteBtn.addEventListener("click", () => dispatchAction("mute"));
   pauseBtn.addEventListener("click", () => dispatchAction("pause"));
   restartBtn.addEventListener("click", () => dispatchAction("retry"));
   if (nextLevelBtn) nextLevelBtn.addEventListener("click", () => dispatchAction("nextLevel"));
