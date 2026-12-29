@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Island Storm (G0175)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" width="960" height="600" aria-label="Island Storm 2D survival game"></canvas>
+
+    <!-- HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-group">
+        <div class="stat"><span class="label">WOOD</span><span id="wood-count">0</span></div>
+        <div class="stat"><span class="label">STONE</span><span id="stone-count">0</span></div>
+        <div class="stat"><span class="label">SUPPLIES</span><span id="supply-count">0</span></div>
+      </div>
+
+      <div class="hud-center">
+        <div id="phase-badge" class="phase-badge">CALM BEFORE STORM</div>
+        <div id="timer-display" class="timer">45s</div>
+      </div>
+
+      <div class="hud-group">
+        <div class="stat"><span class="label">SHELTER</span><span id="shelter-hp">100%</span></div>
+        <div class="stat"><span class="label">DEFENSES</span><span id="defense-count">0</span></div>
+      </div>
+    </header>
+
+    <!-- Build Bar -->
+    <div id="build-bar" class="build-bar hidden">
+      <button id="build-wall-btn" class="build-btn" type="button">
+        <span>[1] Wood Wall</span>
+        <small>3 Wood</small>
+      </button>
+      <button id="build-sandbag-btn" class="build-btn" type="button">
+        <span>[2] Stone Barrier</span>
+        <small>2 Stone</small>
+      </button>
+      <button id="repair-btn" class="build-btn" type="button">
+        <span>[3] Reinforce Shelter</span>
+        <small>2 Wood · 1 Supply</small>
+      </button>
+    </div>
+
+    <!-- Title Overlay -->
+    <div id="title-overlay" class="overlay">
+      <div class="panel">
+        <p class="eyebrow">G0175 · SURVIVAL</p>
+        <h1>ISLAND STORM</h1>
+        <p class="subtitle">
+          Secure supplies and build defenses around your shelter before the tropical storm makes landfall.
+        </p>
+        <div class="controls-grid">
+          <div><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</div>
+          <div><kbd>E</kbd> or Walk Near Gather</div>
+          <div><kbd>1</kbd> Wood Wall</div>
+          <div><kbd>2</kbd> Stone Barrier</div>
+          <div><kbd>3</kbd> Reinforce Shelter</div>
+        </div>
+        <button id="start-btn" class="primary-btn" type="button">Start Game</button>
+      </div>
+    </div>
+
+    <!-- End Overlay -->
+    <div id="end-overlay" class="overlay hidden">
+      <div class="panel">
+        <p id="end-eyebrow" class="eyebrow">STORM REPORT</p>
+        <h2 id="end-title">STORM SURVIVED</h2>
+        <p id="end-summary" class="subtitle"></p>
+        <div id="end-stats" class="stats-grid"></div>
+        <button id="restart-btn" class="primary-btn" type="button">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
