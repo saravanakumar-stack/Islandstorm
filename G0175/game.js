@@ -940,13 +940,50 @@
     updatePointerReadout();
   });
 
-  // Keyboard listeners
+  // Unified action dispatcher: keyboard and pointer map to the exact same actions
+  const ACTIONS = {
+    start: () => {
+      if (state.mode === "title") resetGame();
+    },
+    retry: () => {
+      resetGame();
+    },
+    buildWall: () => buildDefense("wall"),
+    buildStone: () => buildDefense("sandbag"),
+    reinforce: () => reinforceShelter(),
+  };
+
+  function dispatchAction(actionName) {
+    const fn = ACTIONS[actionName];
+    if (fn) fn();
+  }
+
+  function clearHeldInputs() {
+    keys.clear();
+    state.pointer.active = false;
+    updatePointerReadout();
+  }
+
+  // Keyboard listeners (ignore repeats so one press = one action)
   window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
     keys.add(e.code);
+
+    if (state.mode === "title" && (e.code === "Enter" || e.code === "Space")) {
+      e.preventDefault();
+      dispatchAction("start");
+      return;
+    }
+
+    if (e.code === "KeyR") {
+      dispatchAction("retry");
+      return;
+    }
+
     if (state.mode === "tutorial" || state.mode === "prep" || state.mode === "storm") {
-      if (e.code === "Digit1") buildDefense("wall");
-      if (e.code === "Digit2") buildDefense("sandbag");
-      if (e.code === "Digit3") reinforceShelter();
+      if (e.code === "Digit1") dispatchAction("buildWall");
+      if (e.code === "Digit2") dispatchAction("buildStone");
+      if (e.code === "Digit3") dispatchAction("reinforce");
     }
   });
 
@@ -954,12 +991,19 @@
     keys.delete(e.code);
   });
 
-  startBtn.addEventListener("click", resetGame);
-  restartBtn.addEventListener("click", resetGame);
-  retryBtn.addEventListener("click", resetGame);
-  buildWallBtn.addEventListener("click", () => buildDefense("wall"));
-  buildSandbagBtn.addEventListener("click", () => buildDefense("sandbag"));
-  repairBtn.addEventListener("click", reinforceShelter);
+  // Clear all held inputs when window loses focus or tab hides
+  window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInputs();
+  });
+
+  // Pointer bindings mapped to the exact same actions
+  startBtn.addEventListener("click", () => dispatchAction("start"));
+  restartBtn.addEventListener("click", () => dispatchAction("retry"));
+  retryBtn.addEventListener("click", () => dispatchAction("retry"));
+  buildWallBtn.addEventListener("click", () => dispatchAction("buildWall"));
+  buildSandbagBtn.addEventListener("click", () => dispatchAction("buildStone"));
+  repairBtn.addEventListener("click", () => dispatchAction("reinforce"));
 
   // Expose coordinate and reset verification helpers
   window.ISLAND_STORM_DEBUG = {
