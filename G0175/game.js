@@ -22,6 +22,7 @@
   const resumeBtn = document.getElementById("resume-btn");
   const pauseBtn = document.getElementById("pause-btn");
   const restartBtn = document.getElementById("restart-btn");
+  const nextLevelBtn = document.getElementById("next-level-btn");
   const retryBtn = document.getElementById("retry-btn");
   const pointerReadoutEl = document.getElementById("pointer-readout");
 
@@ -46,6 +47,32 @@
   const endSummaryEl = document.getElementById("end-summary");
   const endStatsEl = document.getElementById("end-stats");
 
+  // Level configurations (Level 1 preserves the exact original setup)
+  const LEVEL_CONFIGS = {
+    1: {
+      name: "Level 1: First Landfall",
+      prepDuration: 45,
+      stormDuration: 25,
+      startMode: "tutorial",
+      hasWindLanes: false,
+      islandRx: 390,
+      islandRy: 210,
+      beachColor: "#b8a276",
+      grassColor: "#3e6f4a",
+    },
+    2: {
+      name: "Level 2: Crosswind Surge",
+      prepDuration: 38,
+      stormDuration: 28,
+      startMode: "prep",
+      hasWindLanes: true,
+      islandRx: 375,
+      islandRy: 200,
+      beachColor: "#a89068",
+      grassColor: "#355d47",
+    },
+  };
+
   // Game constants tuned for 960x540 logical playfield
   const TOTAL_PHASES = 20;
   const PREP_DURATION = 45;
@@ -64,8 +91,10 @@
 
   const state = {
     mode: "title", // title | tutorial | prep | storm | victory | gameover
+    level: 1,
     tutorialStep: "gather", // gather | build | done
     currentPhase: 1,
+    windLanes: [],
     lightningFlash: 0,
     elapsedTime: 0,
     score: 0,
@@ -228,8 +257,10 @@
     state.floatingTexts.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
   }
 
-  function resetGame() {
-    state.mode = "tutorial";
+  function resetGame(level = 1) {
+    const cfg = LEVEL_CONFIGS[level] || LEVEL_CONFIGS[1];
+    state.level = level in LEVEL_CONFIGS ? level : 1;
+    state.mode = cfg.startMode;
     state.tutorialStep = "gather";
     state.currentPhase = 1;
     state.lightningFlash = 0;
@@ -238,7 +269,7 @@
     state.hudFrozen = false;
     state.paused = false;
     state.time = 0;
-    state.phaseTimer = PREP_DURATION;
+    state.phaseTimer = cfg.prepDuration;
     state.stormIntensity = 0;
     state.screenShake = 0;
     state.player.x = CENTER_X;
@@ -246,8 +277,8 @@
     state.player.vx = 0;
     state.player.vy = 0;
     state.shelter.hp = state.shelter.maxHp;
-    state.resources.wood = 2;
-    state.resources.stone = 2;
+    state.resources.wood = state.level === 2 ? 4 : 2;
+    state.resources.stone = state.level === 2 ? 3 : 2;
     state.resources.supplies = 1;
     state.stats.defensesBuilt = 0;
     state.stats.debrisBlocked = 0;
@@ -258,12 +289,22 @@
     state.debrisSpawnTimer = 0.8;
     state.resourceSpawnTimer = 3.5;
 
+    // Competing hazard pattern active only on Level 2
+    state.windLanes = cfg.hasWindLanes
+      ? [
+          { y: CENTER_Y - 95, height: 34, speed: 120, phase: 0, dir: 1 },
+          { y: CENTER_Y + 95, height: 34, speed: 135, phase: 2.1, dir: -1 },
+        ]
+      : [];
+
     populateInitialNodes();
     createRainDrops();
+    clearHeldInputs();
 
     titleOverlay.classList.add("hidden");
     pauseOverlay.classList.add("hidden");
     endOverlay.classList.add("hidden");
+    if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
     updateHUD();
   }
 
@@ -410,13 +451,20 @@
     endOverlay.classList.remove("hidden");
 
     if (victory) {
-      endEyebrowEl.textContent = "DAWN BREAKS";
-      endTitleEl.textContent = "STORM SURVIVED";
-      endSummaryEl.textContent = "Your shelter weathered the tropical storm. Supplies are intact.";
+      endEyebrowEl.textContent = state.level === 1 ? "TUTORIAL MASTERED" : "DAWN BREAKS";
+      endTitleEl.textContent = state.level === 1 ? "LEVEL 1 COMPLETE" : "STORM SURVIVED";
+      endSummaryEl.textContent =
+        state.level === 1
+          ? "Ready for Level 2: Crosswind Surge hazards are now active."
+          : "Your shelter weathered the tropical storm. Supplies are intact.";
+      if (nextLevelBtn) {
+        nextLevelBtn.classList.toggle("hidden", state.level >= 2);
+      }
     } else {
       endEyebrowEl.textContent = "SHELTER BREACHED";
       endTitleEl.textContent = "LOST TO THE STORM";
       endSummaryEl.textContent = "The gale tore through your defenses. Try gathering faster before landfall.";
+      if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
     }
 
     endStatsEl.innerHTML = `
@@ -462,10 +510,20 @@
     const nextX = state.player.x + ix * PLAYER_SPEED * dt;
     const nextY = state.player.y + iy * PLAYER_SPEED * dt;
 
-    if (isInsideIsland(nextX, nextY, ISLAND_RX - 20, ISLAND_RY - 20)) {
-      const distToShelter = Math.hypot(nextX - CENTER_X, nextY - CENTER_Y);
+    // Level 2 competing wind-lane hazard pushes the player horizontally
+    let windPushX = 0;
+    for (const lane of state.windLanes) {
+      lane.phase += dt * 1.4;
+      if (Math.abs(state.player.y - lane.y) <= lane.height / 2 + PLAYER_RADIUS) {
+        windPushX += lane.dir * lane.speed * 0.55 * dt;
+      }
+    }
+
+    const finalX = nextX + windPushX;
+    if (isInsideIsland(finalX, nextY, ISLAND_RX - 20, ISLAND_RY - 20)) {
+      const distToShelter = Math.hypot(finalX - CENTER_X, nextY - CENTER_Y);
       if (distToShelter > SHELTER_RADIUS + PLAYER_RADIUS) {
-        state.player.x = nextX;
+        state.player.x = finalX;
         state.player.y = nextY;
       }
     }
@@ -651,6 +709,7 @@
   }
 
   function renderIsland() {
+    const cfg = LEVEL_CONFIGS[state.level] || LEVEL_CONFIGS[1];
     // Low-contrast muted ocean background
     const oceanGrad = ctx.createRadialGradient(CENTER_X, CENTER_Y, 120, CENTER_X, CENTER_Y, 540);
     oceanGrad.addColorStop(0, "#195367");
@@ -662,7 +721,7 @@
     for (let i = 0; i < 4; i++) {
       const pulse = Math.sin(state.waveOffset + i * 1.4) * 9;
       ctx.beginPath();
-      ctx.ellipse(CENTER_X, CENTER_Y, ISLAND_RX + 20 + i * 24 + pulse, ISLAND_RY + 14 + i * 15 + pulse * 0.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(CENTER_X, CENTER_Y, cfg.islandRx + 20 + i * 24 + pulse, cfg.islandRy + 14 + i * 15 + pulse * 0.6, 0, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(145, 205, 218, ${0.14 - i * 0.025})`;
       ctx.lineWidth = 2.5;
       ctx.stroke();
@@ -670,15 +729,31 @@
 
     // Soft muted sandy beach
     ctx.beginPath();
-    ctx.ellipse(CENTER_X, CENTER_Y, ISLAND_RX, ISLAND_RY, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#b8a276";
+    ctx.ellipse(CENTER_X, CENTER_Y, cfg.islandRx, cfg.islandRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = cfg.beachColor;
     ctx.fill();
 
     // Inner muted sage-green grass (kept calm so bright usable objects pop)
     ctx.beginPath();
     ctx.ellipse(CENTER_X, CENTER_Y, GRASS_RX, GRASS_RY, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#3e6f4a";
+    ctx.fillStyle = cfg.grassColor;
     ctx.fill();
+
+    // Level 2 competing wind-lane hazard bands
+    for (const lane of state.windLanes) {
+      ctx.save();
+      ctx.fillStyle = "rgba(180, 235, 255, 0.14)";
+      ctx.fillRect(CENTER_X - cfg.islandRx, lane.y - lane.height / 2, cfg.islandRx * 2, lane.height);
+      ctx.strokeStyle = "rgba(180, 235, 255, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = -lane.phase * 28 * lane.dir;
+      ctx.beginPath();
+      ctx.moveTo(CENTER_X - cfg.islandRx, lane.y);
+      ctx.lineTo(CENTER_X + cfg.islandRx, lane.y);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Decorative low-contrast palm silhouettes around the outer rim
     const palmAngles = [0.35, 1.15, 2.1, 2.85, 3.6, 4.45, 5.2, 5.9];
@@ -1035,7 +1110,10 @@
       if (state.mode === "title") resetGame();
     },
     retry: () => {
-      resetGame();
+      resetGame(state.level);
+    },
+    nextLevel: () => {
+      resetGame(2);
     },
     pause: () => togglePause(),
     buildWall: () => buildDefense("wall"),
@@ -1099,6 +1177,7 @@
   resumeBtn.addEventListener("click", () => dispatchAction("pause"));
   pauseBtn.addEventListener("click", () => dispatchAction("pause"));
   restartBtn.addEventListener("click", () => dispatchAction("retry"));
+  if (nextLevelBtn) nextLevelBtn.addEventListener("click", () => dispatchAction("nextLevel"));
   retryBtn.addEventListener("click", () => dispatchAction("retry"));
   buildWallBtn.addEventListener("click", () => dispatchAction("buildWall"));
   buildSandbagBtn.addEventListener("click", () => dispatchAction("buildStone"));
