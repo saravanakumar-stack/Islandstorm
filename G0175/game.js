@@ -66,6 +66,10 @@
       stormDuration: 28,
       startMode: "prep",
       hasWindLanes: true,
+      windWarnDur: 2.2,
+      windActiveDur: 2.8,
+      windRecoverDur: 2.6,
+      windPushFactor: 0.5,
       islandRx: 375,
       islandRy: 200,
       beachColor: "#a89068",
@@ -289,11 +293,11 @@
     state.debrisSpawnTimer = 0.8;
     state.resourceSpawnTimer = 3.5;
 
-    // Competing hazard pattern active only on Level 2 (warning -> active -> recovery cycle)
+    // Competing hazard pattern active only on Level 2 (values driven by LEVEL_CONFIGS)
     state.windLanes = cfg.hasWindLanes
       ? [
-          { y: CENTER_Y - 95, height: 34, speed: 120, phase: 0, dir: 1, cycleState: "warning", cycleTimer: 0, warnDur: 2.0, activeDur: 3.0, recoverDur: 2.5 },
-          { y: CENTER_Y + 95, height: 34, speed: 135, phase: 2.1, dir: -1, cycleState: "warning", cycleTimer: 0, warnDur: 2.0, activeDur: 3.0, recoverDur: 2.5 },
+          { y: CENTER_Y - 95, height: 34, speed: 120, phase: 0, dir: 1, cycleState: "warning", cycleTimer: 0, warnDur: cfg.windWarnDur, activeDur: cfg.windActiveDur, recoverDur: cfg.windRecoverDur, pushFactor: cfg.windPushFactor },
+          { y: CENTER_Y + 95, height: 34, speed: 135, phase: 2.1, dir: -1, cycleState: "warning", cycleTimer: 0, warnDur: cfg.windWarnDur, activeDur: cfg.windActiveDur, recoverDur: cfg.windRecoverDur, pushFactor: cfg.windPushFactor },
         ]
       : [];
 
@@ -538,7 +542,7 @@
       }
 
       if (lane.cycleState === "active" && Math.abs(state.player.y - lane.y) <= lane.height / 2 + PLAYER_RADIUS) {
-        windPushX += lane.dir * lane.speed * 0.55 * dt;
+        windPushX += lane.dir * lane.speed * (lane.pushFactor || 0.5) * dt;
       }
     }
 
