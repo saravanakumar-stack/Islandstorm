@@ -28,6 +28,9 @@
   const phaseBadgeEl = document.getElementById("phase-badge");
   const timerEl = document.getElementById("timer-display");
   const shelterHpEl = document.getElementById("shelter-hp");
+  const goalProgressEl = document.getElementById("goal-progress");
+  const scoreDisplayEl = document.getElementById("score-display");
+  const elapsedDisplayEl = document.getElementById("elapsed-display");
   const defenseCountEl = document.getElementById("defense-count");
   const phaseCountEl = document.getElementById("phase-count");
 
@@ -61,6 +64,9 @@
     tutorialStep: "gather", // gather | build | done
     currentPhase: 1,
     lightningFlash: 0,
+    elapsedTime: 0,
+    score: 0,
+    hudFrozen: false,
     time: 0,
     phaseTimer: PREP_DURATION,
     stormIntensity: 0,
@@ -223,6 +229,9 @@
     state.tutorialStep = "gather";
     state.currentPhase = 1;
     state.lightningFlash = 0;
+    state.elapsedTime = 0;
+    state.score = 0;
+    state.hudFrozen = false;
     state.time = 0;
     state.phaseTimer = PREP_DURATION;
     state.stormIntensity = 0;
@@ -252,13 +261,38 @@
     updateHUD();
   }
 
+  function formatElapsed(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
+    if (state.hudFrozen) return;
+
+    state.score =
+      state.stats.gatheredTotal * 10 +
+      state.stats.defensesBuilt * 25 +
+      state.stats.debrisBlocked * 15 +
+      (state.currentPhase - 1) * 100;
+
     woodEl.textContent = String(state.resources.wood);
     stoneEl.textContent = String(state.resources.stone);
     supplyEl.textContent = String(state.resources.supplies);
     shelterHpEl.textContent = `${Math.max(0, Math.round((state.shelter.hp / state.shelter.maxHp) * 100))}%`;
     defenseCountEl.textContent = String(state.defenses.length);
     if (phaseCountEl) phaseCountEl.textContent = `${state.currentPhase} / ${TOTAL_PHASES}`;
+    if (scoreDisplayEl) scoreDisplayEl.textContent = String(state.score);
+    if (elapsedDisplayEl) elapsedDisplayEl.textContent = formatElapsed(state.elapsedTime);
+    if (goalProgressEl) {
+      if (state.mode === "tutorial") {
+        const doneSteps = state.tutorialStep === "gather" ? 0 : state.tutorialStep === "build" ? 1 : 2;
+        goalProgressEl.textContent = `${doneSteps} / 2`;
+      } else {
+        goalProgressEl.textContent = `${state.currentPhase} / ${TOTAL_PHASES}`;
+      }
+    }
     timerEl.textContent = `${Math.max(0, Math.ceil(state.phaseTimer))}s`;
 
     if (state.mode === "tutorial") {
@@ -356,6 +390,8 @@
   }
 
   function finishGame(victory) {
+    updateHUD();
+    state.hudFrozen = true;
     state.mode = victory ? "victory" : "gameover";
     endOverlay.classList.remove("hidden");
 
@@ -387,6 +423,8 @@
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") {
       return;
     }
+
+    state.elapsedTime += dt;
 
     // Player movement
     let ix = 0;
