@@ -289,11 +289,11 @@
     state.debrisSpawnTimer = 0.8;
     state.resourceSpawnTimer = 3.5;
 
-    // Competing hazard pattern active only on Level 2
+    // Competing hazard pattern active only on Level 2 (warning -> active -> recovery cycle)
     state.windLanes = cfg.hasWindLanes
       ? [
-          { y: CENTER_Y - 95, height: 34, speed: 120, phase: 0, dir: 1 },
-          { y: CENTER_Y + 95, height: 34, speed: 135, phase: 2.1, dir: -1 },
+          { y: CENTER_Y - 95, height: 34, speed: 120, phase: 0, dir: 1, cycleState: "warning", cycleTimer: 0, warnDur: 2.0, activeDur: 3.0, recoverDur: 2.5 },
+          { y: CENTER_Y + 95, height: 34, speed: 135, phase: 2.1, dir: -1, cycleState: "warning", cycleTimer: 0, warnDur: 2.0, activeDur: 3.0, recoverDur: 2.5 },
         ]
       : [];
 
@@ -392,12 +392,12 @@
     const dx = CENTER_X + Math.cos(angle) * ringRadius;
     const dy = CENTER_Y + Math.sin(angle) * ringRadius;
 
-    // Level 2-only rule: competing wind lanes block fragile Wood Walls; Stone Barriers hold
+    // Level 2-only rule: active wind lanes block fragile Wood Walls; Stone Barriers hold
     if (state.level === 2 && kind === "wall") {
-      const inWindLane = state.windLanes.some(
-        (lane) => Math.abs(dy - lane.y) <= lane.height / 2 + 12
+      const inActiveWindLane = state.windLanes.some(
+        (lane) => lane.cycleState === "active" && Math.abs(dy - lane.y) <= lane.height / 2 + 12
       );
-      if (inWindLane) {
+      if (inActiveWindLane) {
         addFloatingText(dx, dy - 18, "Gusts! Use Stone [2]", "#ef5d58");
         return false;
       }
@@ -521,11 +521,23 @@
     const nextX = state.player.x + ix * PLAYER_SPEED * dt;
     const nextY = state.player.y + iy * PLAYER_SPEED * dt;
 
-    // Level 2 competing wind-lane hazard pushes the player horizontally
+    // Level 2 competing wind-lane hazard: warning -> active -> recovery cycle
     let windPushX = 0;
     for (const lane of state.windLanes) {
-      lane.phase += dt * 1.4;
-      if (Math.abs(state.player.y - lane.y) <= lane.height / 2 + PLAYER_RADIUS) {
+      lane.phase += dt * (lane.cycleState === "active" ? 2.4 : 0.7);
+      lane.cycleTimer += dt;
+      if (lane.cycleState === "warning" && lane.cycleTimer >= lane.warnDur) {
+        lane.cycleState = "active";
+        lane.cycleTimer = 0;
+      } else if (lane.cycleState === "active" && lane.cycleTimer >= lane.activeDur) {
+        lane.cycleState = "recovery";
+        lane.cycleTimer = 0;
+      } else if (lane.cycleState === "recovery" && lane.cycleTimer >= lane.recoverDur) {
+        lane.cycleState = "warning";
+        lane.cycleTimer = 0;
+      }
+
+      if (lane.cycleState === "active" && Math.abs(state.player.y - lane.y) <= lane.height / 2 + PLAYER_RADIUS) {
         windPushX += lane.dir * lane.speed * 0.55 * dt;
       }
     }
@@ -750,19 +762,36 @@
     ctx.fillStyle = cfg.grassColor;
     ctx.fill();
 
-    // Level 2 competing wind-lane hazard bands
+    // Level 2 competing wind-lane hazard bands (warning / active / recovery)
     for (const lane of state.windLanes) {
       ctx.save();
-      ctx.fillStyle = "rgba(180, 235, 255, 0.14)";
+      if (lane.cycleState === "warning") {
+        ctx.fillStyle = "rgba(244, 185, 66, 0.14)";
+        ctx.strokeStyle = "rgba(244, 185, 66, 0.75)";
+      } else if (lane.cycleState === "active") {
+        ctx.fillStyle = "rgba(160, 232, 255, 0.24)";
+        ctx.strokeStyle = "rgba(180, 235, 255, 0.85)";
+      } else {
+        ctx.fillStyle = "rgba(69, 209, 157, 0.08)";
+        ctx.strokeStyle = "rgba(69, 209, 157, 0.35)";
+      }
       ctx.fillRect(CENTER_X - cfg.islandRx, lane.y - lane.height / 2, cfg.islandRx * 2, lane.height);
-      ctx.strokeStyle = "rgba(180, 235, 255, 0.45)";
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = lane.cycleState === "active" ? 2.5 : 1.5;
       ctx.setLineDash([12, 10]);
       ctx.lineDashOffset = -lane.phase * 28 * lane.dir;
       ctx.beginPath();
       ctx.moveTo(CENTER_X - cfg.islandRx, lane.y);
       ctx.lineTo(CENTER_X + cfg.islandRx, lane.y);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle =
+        lane.cycleState === "warning" ? "#ffd166" : lane.cycleState === "active" ? "#eef9fb" : "#45d19d";
+      const label =
+        lane.cycleState === "warning" ? "GUST WARNING" : lane.cycleState === "active" ? "ACTIVE GUST" : "RECOVERY";
+      ctx.fillText(label, CENTER_X, lane.y - lane.height / 2 - 4);
       ctx.restore();
     }
 
