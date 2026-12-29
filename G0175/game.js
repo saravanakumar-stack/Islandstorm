@@ -166,11 +166,48 @@
     });
   }
 
+  // Deterministic opening interactive objects (each with position, shape, state, resetValue)
+  const INITIAL_NODE_BLUEPRINTS = [
+    { id: "tut-wood", type: "wood", shape: "rect", x: CENTER_X + 115, y: CENTER_Y + 72, w: 26, h: 12, radius: 15, amount: 2, isTutorialTarget: true },
+    { id: "wood-1", type: "wood", shape: "rect", x: CENTER_X - 180, y: CENTER_Y - 70, w: 26, h: 12, radius: 15, amount: 2 },
+    { id: "wood-2", type: "wood", shape: "rect", x: CENTER_X + 195, y: CENTER_Y - 95, w: 26, h: 12, radius: 15, amount: 2 },
+    { id: "wood-3", type: "wood", shape: "rect", x: CENTER_X - 245, y: CENTER_Y + 55, w: 26, h: 12, radius: 15, amount: 2 },
+    { id: "stone-1", type: "stone", shape: "circle", x: CENTER_X - 135, y: CENTER_Y + 115, radius: 12, amount: 2 },
+    { id: "stone-2", type: "stone", shape: "circle", x: CENTER_X + 235, y: CENTER_Y + 30, radius: 12, amount: 2 },
+    { id: "stone-3", type: "stone", shape: "circle", x: CENTER_X + 40, y: CENTER_Y - 140, radius: 12, amount: 2 },
+    { id: "supply-1", type: "supply", shape: "crate", x: CENTER_X - 210, y: CENTER_Y - 10, w: 22, h: 22, radius: 13, amount: 1 },
+    { id: "supply-2", type: "supply", shape: "crate", x: CENTER_X + 145, y: CENTER_Y + 120, w: 22, h: 22, radius: 13, amount: 1 },
+    { id: "supply-3", type: "supply", shape: "crate", x: CENTER_X - 75, y: CENTER_Y - 125, w: 22, h: 22, radius: 13, amount: 1 },
+  ];
+
+  function createNodeFromBlueprint(bp) {
+    const resetValue = {
+      id: bp.id,
+      type: bp.type,
+      shape: bp.shape,
+      x: bp.x,
+      y: bp.y,
+      w: bp.w || bp.radius * 2,
+      h: bp.h || bp.radius * 2,
+      radius: bp.radius,
+      amount: bp.amount,
+      state: "idle",
+      isTutorialTarget: Boolean(bp.isTutorialTarget),
+    };
+    return {
+      ...resetValue,
+      bob: 0,
+      resetValue,
+    };
+  }
+
   function populateInitialNodes() {
-    state.nodes = [];
-    for (let i = 0; i < 7; i++) spawnNode("wood");
-    for (let i = 0; i < 5; i++) spawnNode("stone");
-    for (let i = 0; i < 5; i++) spawnNode("supply");
+    state.nodes = INITIAL_NODE_BLUEPRINTS.map(createNodeFromBlueprint);
+  }
+
+  function resetNode(node) {
+    if (!node.resetValue) return;
+    Object.assign(node, node.resetValue, { bob: 0 });
   }
 
   function addFloatingText(x, y, text, color = "#eef9fb") {
@@ -202,16 +239,6 @@
     state.resourceSpawnTimer = 3.5;
 
     populateInitialNodes();
-    // Guarantee an easy first wood node right beside the player for the tutorial
-    state.nodes.unshift({
-      type: "wood",
-      x: CENTER_X + 115,
-      y: CENTER_Y + 72,
-      radius: 15,
-      amount: 2,
-      bob: 0,
-      isTutorialTarget: true,
-    });
     createRainDrops();
 
     titleOverlay.classList.add("hidden");
@@ -372,12 +399,25 @@
       }
     }
 
-    // Gather nodes by proximity
+    // Gather / update interactive object states (idle | selected | complete)
     for (let i = state.nodes.length - 1; i >= 0; i--) {
       const node = state.nodes[i];
+      if (node.state === "complete") continue;
+
       node.bob += dt * 3;
-      const dist = Math.hypot(state.player.x - node.x, state.player.y - node.y);
-      if (dist <= PLAYER_RADIUS + node.radius + 10) {
+      const distPlayer = Math.hypot(state.player.x - node.x, state.player.y - node.y);
+      const distPointer = state.pointer.active
+        ? Math.hypot(state.pointer.x - node.x, state.pointer.y - node.y)
+        : Infinity;
+
+      // Mark object as selected when hovered by pointer or closely approached
+      if (distPointer <= node.radius + 14 || distPlayer <= PLAYER_RADIUS + node.radius + 28) {
+        node.state = "selected";
+      } else {
+        node.state = "idle";
+      }
+
+      if (distPlayer <= PLAYER_RADIUS + node.radius + 10) {
         if (node.type === "wood") {
           state.resources.wood += node.amount;
           addFloatingText(node.x, node.y - 10, `+${node.amount} Wood`, "#d69f5c");
@@ -389,7 +429,7 @@
           addFloatingText(node.x, node.y - 10, `+${node.amount} Supply`, "#45d19d");
         }
         state.stats.gatheredTotal += node.amount;
-        state.nodes.splice(i, 1);
+        node.state = "complete";
 
         // Advance tutorial on first successful gather
         if (state.mode === "tutorial" && state.tutorialStep === "gather") {
@@ -611,23 +651,43 @@
 
   function renderNodes() {
     for (const n of state.nodes) {
-      const by = n.y + Math.sin(n.bob) * 2;
-      // High-contrast halo separating usable objects from muted background
+      const by = n.state === "complete" ? n.y : n.y + Math.sin(n.bob) * 2;
+      const isSelected = n.state === "selected";
+      const isComplete = n.state === "complete";
+
+      ctx.save();
+      if (isComplete) {
+        // Distinct complete state: settled, low opacity, green check badge
+        ctx.globalAlpha = 0.45;
+      }
+
+      // Selection / idle halo
       ctx.beginPath();
-      ctx.arc(n.x, by, n.radius + 7, 0, Math.PI * 2);
-      ctx.fillStyle =
-        n.type === "wood"
-          ? "rgba(255, 198, 102, 0.22)"
-          : n.type === "stone"
-            ? "rgba(220, 236, 250, 0.24)"
-            : "rgba(69, 209, 157, 0.26)";
-      ctx.fill();
+      ctx.arc(n.x, by, n.radius + (isSelected ? 10 : 7), 0, Math.PI * 2);
+      if (isSelected) {
+        ctx.fillStyle = "rgba(255, 224, 102, 0.36)";
+        ctx.fill();
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else if (isComplete) {
+        ctx.fillStyle = "rgba(69, 209, 157, 0.16)";
+        ctx.fill();
+      } else {
+        ctx.fillStyle =
+          n.type === "wood"
+            ? "rgba(255, 198, 102, 0.22)"
+            : n.type === "stone"
+              ? "rgba(220, 236, 250, 0.24)"
+              : "rgba(69, 209, 157, 0.26)";
+        ctx.fill();
+      }
 
       if (n.type === "wood") {
         ctx.fillStyle = "#c97d32";
         ctx.fillRect(n.x - 13, by - 6, 26, 12);
-        ctx.strokeStyle = "#162026";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = isSelected ? "#ffd166" : "#162026";
+        ctx.lineWidth = isSelected ? 3 : 2.5;
         ctx.strokeRect(n.x - 13, by - 6, 26, 12);
         ctx.fillStyle = "#ffdfa3";
         ctx.fillRect(n.x - 9, by - 3, 18, 3);
@@ -636,8 +696,8 @@
         ctx.arc(n.x, by, 12, 0, Math.PI * 2);
         ctx.fillStyle = "#cfdce6";
         ctx.fill();
-        ctx.strokeStyle = "#162026";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = isSelected ? "#ffd166" : "#162026";
+        ctx.lineWidth = isSelected ? 3 : 2.5;
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(n.x - 3, by - 3, 4, 0, Math.PI * 2);
@@ -646,13 +706,30 @@
       } else {
         ctx.fillStyle = "#20c997";
         ctx.fillRect(n.x - 11, by - 11, 22, 22);
-        ctx.strokeStyle = "#122126";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = isSelected ? "#ffd166" : "#122126";
+        ctx.lineWidth = isSelected ? 3 : 2.5;
         ctx.strokeRect(n.x - 11, by - 11, 22, 22);
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(n.x - 2, by - 7, 4, 14);
         ctx.fillRect(n.x - 7, by - 2, 14, 4);
       }
+
+      if (isComplete) {
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(n.x + 10, by - 10, 8, 0, Math.PI * 2);
+        ctx.fillStyle = "#45d19d";
+        ctx.fill();
+        ctx.strokeStyle = "#08202c";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#08202c";
+        ctx.font = "bold 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✓", n.x + 10, by - 9.5);
+      }
+      ctx.restore();
     }
   }
 
@@ -884,11 +961,17 @@
   buildSandbagBtn.addEventListener("click", () => buildDefense("sandbag"));
   repairBtn.addEventListener("click", reinforceShelter);
 
-  // Expose coordinate helper for corner verification
+  // Expose coordinate and reset verification helpers
   window.ISLAND_STORM_DEBUG = {
     LOGICAL_W,
     LOGICAL_H,
     mapClientToCanvas,
+    INITIAL_NODE_BLUEPRINTS,
+    resetGame,
+    getSnapshot: () => ({
+      mode: state.mode,
+      nodes: state.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, shape: n.shape, state: n.state })),
+    }),
   };
 
   // Initialize first frame and start loop
