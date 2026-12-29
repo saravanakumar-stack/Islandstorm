@@ -29,6 +29,7 @@
   const timerEl = document.getElementById("timer-display");
   const shelterHpEl = document.getElementById("shelter-hp");
   const defenseCountEl = document.getElementById("defense-count");
+  const phaseCountEl = document.getElementById("phase-count");
 
   const buildWallBtn = document.getElementById("build-wall-btn");
   const buildSandbagBtn = document.getElementById("build-sandbag-btn");
@@ -40,6 +41,7 @@
   const endStatsEl = document.getElementById("end-stats");
 
   // Game constants tuned for 960x540 logical playfield
+  const TOTAL_PHASES = 20;
   const PREP_DURATION = 45;
   const STORM_DURATION = 25;
   const ISLAND_RX = 390;
@@ -57,6 +59,8 @@
   const state = {
     mode: "title", // title | tutorial | prep | storm | victory | gameover
     tutorialStep: "gather", // gather | build | done
+    currentPhase: 1,
+    lightningFlash: 0,
     time: 0,
     phaseTimer: PREP_DURATION,
     stormIntensity: 0,
@@ -217,6 +221,8 @@
   function resetGame() {
     state.mode = "tutorial";
     state.tutorialStep = "gather";
+    state.currentPhase = 1;
+    state.lightningFlash = 0;
     state.time = 0;
     state.phaseTimer = PREP_DURATION;
     state.stormIntensity = 0;
@@ -252,6 +258,7 @@
     supplyEl.textContent = String(state.resources.supplies);
     shelterHpEl.textContent = `${Math.max(0, Math.round((state.shelter.hp / state.shelter.maxHp) * 100))}%`;
     defenseCountEl.textContent = String(state.defenses.length);
+    if (phaseCountEl) phaseCountEl.textContent = `${state.currentPhase} / ${TOTAL_PHASES}`;
     timerEl.textContent = `${Math.max(0, Math.ceil(state.phaseTimer))}s`;
 
     if (state.mode === "tutorial") {
@@ -363,10 +370,10 @@
     }
 
     endStatsEl.innerHTML = `
+      <div class="item"><small>Phase Reached</small><strong>${state.currentPhase} / ${TOTAL_PHASES}</strong></div>
       <div class="item"><small>Shelter HP</small><strong>${Math.max(0, Math.round(state.shelter.hp))}%</strong></div>
       <div class="item"><small>Defenses Built</small><strong>${state.stats.defensesBuilt}</strong></div>
       <div class="item"><small>Debris Blocked</small><strong>${state.stats.debrisBlocked}</strong></div>
-      <div class="item"><small>Supplies Secured</small><strong>${state.resources.supplies}</strong></div>
     `;
     updateHUD();
   }
@@ -375,6 +382,7 @@
     state.time += dt;
     state.waveOffset += dt * (state.mode === "storm" ? 2.4 : 0.9);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
+    state.lightningFlash = Math.max(0, state.lightningFlash - dt * 2.8);
 
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") {
       return;
@@ -502,8 +510,21 @@
       }
 
       if (state.phaseTimer <= 0) {
-        finishGame(true);
+        if (state.currentPhase >= TOTAL_PHASES) {
+          finishGame(true);
+          return;
+        }
+        state.currentPhase += 1;
+        state.mode = "prep";
+        state.phaseTimer = Math.max(15, PREP_DURATION - state.currentPhase);
+        state.debris = [];
+        addFloatingText(CENTER_X, CENTER_Y - 58, `Phase ${state.currentPhase} Begins!`, "#45d19d");
+        updateHUD();
         return;
+      }
+
+      if (Math.random() < dt * (0.12 + state.currentPhase * 0.01)) {
+        state.lightningFlash = 0.7;
       }
     }
 
@@ -878,6 +899,11 @@
       ctx.lineTo(drop.x - drop.len * 0.36, drop.y + drop.len);
     }
     ctx.stroke();
+
+    if (state.lightningFlash > 0.02) {
+      ctx.fillStyle = `rgba(235, 248, 255, ${state.lightningFlash * 0.35})`;
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
   function renderFloatingTexts() {
