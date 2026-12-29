@@ -1325,19 +1325,6 @@
   buildSandbagBtn.addEventListener("click", () => dispatchAction("buildStone"));
   repairBtn.addEventListener("click", () => dispatchAction("reinforce"));
 
-  // Expose coordinate and reset verification helpers
-  window.ISLAND_STORM_DEBUG = {
-    LOGICAL_W,
-    LOGICAL_H,
-    mapClientToCanvas,
-    INITIAL_NODE_BLUEPRINTS,
-    resetGame,
-    getSnapshot: () => ({
-      mode: state.mode,
-      nodes: state.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, shape: n.shape, state: n.state })),
-    }),
-  };
-
   // Initialize first frame and start loop
   populateInitialNodes();
   createRainDrops();
