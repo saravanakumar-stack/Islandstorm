@@ -4,18 +4,23 @@
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
 
-  const W = canvas.width;
-  const H = canvas.height;
+  const LOGICAL_W = 960;
+  const LOGICAL_H = 540;
+  canvas.width = LOGICAL_W;
+  canvas.height = LOGICAL_H;
+
+  const W = LOGICAL_W;
+  const H = LOGICAL_H;
   const CENTER_X = W / 2;
   const CENTER_Y = H / 2;
 
   // UI elements
-  const hud = document.getElementById("hud");
-  const buildBar = document.getElementById("build-bar");
   const titleOverlay = document.getElementById("title-overlay");
   const endOverlay = document.getElementById("end-overlay");
   const startBtn = document.getElementById("start-btn");
   const restartBtn = document.getElementById("restart-btn");
+  const retryBtn = document.getElementById("retry-btn");
+  const pointerReadoutEl = document.getElementById("pointer-readout");
 
   const woodEl = document.getElementById("wood-count");
   const stoneEl = document.getElementById("stone-count");
@@ -34,13 +39,13 @@
   const endSummaryEl = document.getElementById("end-summary");
   const endStatsEl = document.getElementById("end-stats");
 
-  // Game constants
+  // Game constants tuned for 960x540 logical playfield
   const PREP_DURATION = 45;
   const STORM_DURATION = 25;
   const ISLAND_RX = 390;
-  const ISLAND_RY = 235;
+  const ISLAND_RY = 210;
   const GRASS_RX = 300;
-  const GRASS_RY = 175;
+  const GRASS_RY = 158;
   const SHELTER_RADIUS = 34;
   const PLAYER_RADIUS = 13;
   const PLAYER_SPEED = 205;
@@ -50,12 +55,18 @@
   let rafId = null;
 
   const state = {
-    mode: "title", // title | prep | storm | victory | gameover
+    mode: "title", // title | tutorial | prep | storm | victory | gameover
+    tutorialStep: "gather", // gather | build | done
     time: 0,
     phaseTimer: PREP_DURATION,
     stormIntensity: 0,
     waveOffset: 0,
     screenShake: 0,
+    pointer: {
+      active: false,
+      x: CENTER_X,
+      y: CENTER_Y,
+    },
     player: {
       x: CENTER_X,
       y: CENTER_Y + 75,
@@ -87,6 +98,29 @@
     debrisSpawnTimer: 0,
     resourceSpawnTimer: 0,
   };
+
+  /**
+   * Maps viewport client coordinates to the 960x540 logical canvas space
+   * using the canvas element's current bounding rectangle.
+   */
+  function mapClientToCanvas(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return { x: 0, y: 0 };
+    }
+    return {
+      x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
+      y: ((clientY - rect.top) / rect.height) * LOGICAL_H,
+    };
+  }
+
+  function updatePointerReadout() {
+    if (!state.pointer.active) {
+      pointerReadoutEl.textContent = "PTR: —";
+      return;
+    }
+    pointerReadoutEl.textContent = `PTR: ${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)}`;
+  }
 
   function createRainDrops() {
     state.rain = [];
@@ -144,17 +178,18 @@
   }
 
   function resetGame() {
-    state.mode = "prep";
+    state.mode = "tutorial";
+    state.tutorialStep = "gather";
     state.time = 0;
     state.phaseTimer = PREP_DURATION;
     state.stormIntensity = 0;
     state.screenShake = 0;
     state.player.x = CENTER_X;
-    state.player.y = CENTER_Y + 78;
+    state.player.y = CENTER_Y + 75;
     state.player.vx = 0;
     state.player.vy = 0;
     state.shelter.hp = state.shelter.maxHp;
-    state.resources.wood = 3;
+    state.resources.wood = 2;
     state.resources.stone = 2;
     state.resources.supplies = 1;
     state.stats.defensesBuilt = 0;
@@ -167,12 +202,20 @@
     state.resourceSpawnTimer = 3.5;
 
     populateInitialNodes();
+    // Guarantee an easy first wood node right beside the player for the tutorial
+    state.nodes.unshift({
+      type: "wood",
+      x: CENTER_X + 115,
+      y: CENTER_Y + 72,
+      radius: 15,
+      amount: 2,
+      bob: 0,
+      isTutorialTarget: true,
+    });
     createRainDrops();
 
     titleOverlay.classList.add("hidden");
     endOverlay.classList.add("hidden");
-    hud.classList.remove("hidden");
-    buildBar.classList.remove("hidden");
     updateHUD();
   }
 
@@ -184,24 +227,40 @@
     defenseCountEl.textContent = String(state.defenses.length);
     timerEl.textContent = `${Math.max(0, Math.ceil(state.phaseTimer))}s`;
 
-    if (state.mode === "storm") {
+    if (state.mode === "tutorial") {
+      phaseBadgeEl.textContent =
+        state.tutorialStep === "gather" ? "TUTORIAL: GATHER WOOD" : "TUTORIAL: BUILD DEFENSE";
+      phaseBadgeEl.classList.remove("storm");
+      timerEl.textContent = "CALM";
+    } else if (state.mode === "storm") {
       phaseBadgeEl.textContent = "STORM LANDFALL";
       phaseBadgeEl.classList.add("storm");
-    } else {
+    } else if (state.mode === "prep") {
       phaseBadgeEl.textContent = "CALM BEFORE STORM";
+      phaseBadgeEl.classList.remove("storm");
+    } else if (state.mode === "victory") {
+      phaseBadgeEl.textContent = "STORM SURVIVED";
+      phaseBadgeEl.classList.remove("storm");
+    } else if (state.mode === "gameover") {
+      phaseBadgeEl.textContent = "SHELTER BREACHED";
+      phaseBadgeEl.classList.add("storm");
+    } else {
+      phaseBadgeEl.textContent = "READY";
       phaseBadgeEl.classList.remove("storm");
     }
 
-    buildWallBtn.disabled = state.resources.wood < 3;
-    buildSandbagBtn.disabled = state.resources.stone < 2;
+    const activePlay = state.mode === "tutorial" || state.mode === "prep" || state.mode === "storm";
+    buildWallBtn.disabled = !activePlay || state.resources.wood < 3;
+    buildSandbagBtn.disabled = !activePlay || state.resources.stone < 2;
     repairBtn.disabled =
+      !activePlay ||
       state.resources.wood < 2 ||
       state.resources.supplies < 1 ||
       state.shelter.hp >= state.shelter.maxHp;
   }
 
   function buildDefense(kind) {
-    if (state.mode !== "prep" && state.mode !== "storm") return;
+    if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") return;
 
     if (kind === "wall") {
       if (state.resources.wood < 3) return;
@@ -213,7 +272,9 @@
       return;
     }
 
-    const angle = Math.atan2(state.player.y - CENTER_Y, state.player.x - CENTER_X);
+    const aimX = state.pointer.active ? state.pointer.x : state.player.x;
+    const aimY = state.pointer.active ? state.pointer.y : state.player.y;
+    const angle = Math.atan2(aimY - CENTER_Y, aimX - CENTER_X);
     const ringRadius = 64 + (state.defenses.length % 2) * 18;
     const dx = CENTER_X + Math.cos(angle) * ringRadius;
     const dy = CENTER_Y + Math.sin(angle) * ringRadius;
@@ -230,6 +291,14 @@
 
     state.stats.defensesBuilt += 1;
     addFloatingText(dx, dy - 16, kind === "wall" ? "Wood Wall Built" : "Stone Barrier Built", "#f4b942");
+
+    // Complete tutorial once the player builds their first defense
+    if (state.mode === "tutorial" && state.tutorialStep === "build") {
+      state.tutorialStep = "done";
+      state.mode = "prep";
+      state.phaseTimer = PREP_DURATION;
+      addFloatingText(CENTER_X, CENTER_Y - 58, "Tutorial Complete! Prep Begins", "#45d19d");
+    }
     updateHUD();
   }
 
@@ -247,8 +316,6 @@
 
   function finishGame(victory) {
     state.mode = victory ? "victory" : "gameover";
-    hud.classList.add("hidden");
-    buildBar.classList.add("hidden");
     endOverlay.classList.remove("hidden");
 
     if (victory) {
@@ -267,6 +334,7 @@
       <div class="item"><small>Debris Blocked</small><strong>${state.stats.debrisBlocked}</strong></div>
       <div class="item"><small>Supplies Secured</small><strong>${state.resources.supplies}</strong></div>
     `;
+    updateHUD();
   }
 
   function update(dt) {
@@ -274,11 +342,7 @@
     state.waveOffset += dt * (state.mode === "storm" ? 2.4 : 0.9);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
 
-    if (state.mode === "title") {
-      return;
-    }
-
-    if (state.mode === "victory" || state.mode === "gameover") {
+    if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") {
       return;
     }
 
@@ -301,7 +365,6 @@
     const nextY = state.player.y + iy * PLAYER_SPEED * dt;
 
     if (isInsideIsland(nextX, nextY, ISLAND_RX - 20, ISLAND_RY - 20)) {
-      // Keep out of shelter core
       const distToShelter = Math.hypot(nextX - CENTER_X, nextY - CENTER_Y);
       if (distToShelter > SHELTER_RADIUS + PLAYER_RADIUS) {
         state.player.x = nextX;
@@ -327,8 +390,26 @@
         }
         state.stats.gatheredTotal += node.amount;
         state.nodes.splice(i, 1);
+
+        // Advance tutorial on first successful gather
+        if (state.mode === "tutorial" && state.tutorialStep === "gather") {
+          state.tutorialStep = "build";
+          addFloatingText(state.player.x, state.player.y - 24, "Nice! Now build a defense [1]", "#f4b942");
+        }
         updateHUD();
       }
+    }
+
+    // Keep later hazards inactive during tutorial
+    if (state.mode === "tutorial") {
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= dt * 34;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+      }
+      updateHUD();
+      return;
     }
 
     // Periodically replenish island resources during prep
@@ -354,7 +435,6 @@
     } else if (state.mode === "storm") {
       state.stormIntensity = Math.min(1, state.stormIntensity + dt * 0.65);
 
-      // Spawn storm debris heading toward shelter
       state.debrisSpawnTimer -= dt;
       if (state.debrisSpawnTimer <= 0) {
         const edgeAngle = Math.random() * Math.PI * 2;
@@ -387,7 +467,6 @@
       d.y += d.vy * dt;
       d.rot += dt * 5;
 
-      // Check collision with defenses
       let hit = false;
       for (let j = state.defenses.length - 1; j >= 0; j--) {
         const def = state.defenses[j];
@@ -411,7 +490,6 @@
         continue;
       }
 
-      // Check collision with shelter
       if (Math.hypot(d.x - CENTER_X, d.y - CENTER_Y) <= d.radius + SHELTER_RADIUS) {
         state.shelter.hp -= d.damage;
         state.screenShake = 7;
@@ -449,42 +527,62 @@
   }
 
   function renderIsland() {
-    // Ocean
-    ctx.fillStyle = "#0d5c75";
+    // Low-contrast muted ocean background
+    const oceanGrad = ctx.createRadialGradient(CENTER_X, CENTER_Y, 120, CENTER_X, CENTER_Y, 540);
+    oceanGrad.addColorStop(0, "#195367");
+    oceanGrad.addColorStop(1, "#0b3040");
+    ctx.fillStyle = oceanGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Animated wave rings
+    // Soft wave rings
     for (let i = 0; i < 4; i++) {
-      const pulse = Math.sin(state.waveOffset + i * 1.4) * 10;
+      const pulse = Math.sin(state.waveOffset + i * 1.4) * 9;
       ctx.beginPath();
-      ctx.ellipse(CENTER_X, CENTER_Y, ISLAND_RX + 22 + i * 24 + pulse, ISLAND_RY + 16 + i * 16 + pulse * 0.6, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(170, 240, 248, ${0.22 - i * 0.04})`;
-      ctx.lineWidth = 3;
+      ctx.ellipse(CENTER_X, CENTER_Y, ISLAND_RX + 20 + i * 24 + pulse, ISLAND_RY + 14 + i * 15 + pulse * 0.6, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(145, 205, 218, ${0.14 - i * 0.025})`;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
-    // Beach sand
+    // Soft muted sandy beach
     ctx.beginPath();
     ctx.ellipse(CENTER_X, CENTER_Y, ISLAND_RX, ISLAND_RY, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#e8cf97";
+    ctx.fillStyle = "#b8a276";
     ctx.fill();
 
-    // Inner grass
+    // Inner muted sage-green grass (kept calm so bright usable objects pop)
     ctx.beginPath();
     ctx.ellipse(CENTER_X, CENTER_Y, GRASS_RX, GRASS_RY, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#4d9b58";
+    ctx.fillStyle = "#3e6f4a";
     ctx.fill();
+
+    // Decorative low-contrast palm silhouettes around the outer rim
+    const palmAngles = [0.35, 1.15, 2.1, 2.85, 3.6, 4.45, 5.2, 5.9];
+    for (let i = 0; i < palmAngles.length; i++) {
+      const a = palmAngles[i];
+      const px = CENTER_X + Math.cos(a) * (ISLAND_RX - 36);
+      const py = CENTER_Y + Math.sin(a) * (ISLAND_RY - 32);
+      const sway = Math.sin(state.time * 1.4 + i) * 3;
+      ctx.save();
+      ctx.translate(px + sway * 0.4, py);
+      ctx.fillStyle = "rgba(26, 58, 38, 0.55)";
+      for (let f = 0; f < 5; f++) {
+        ctx.rotate((Math.PI * 2) / 5);
+        ctx.beginPath();
+        ctx.ellipse(12, 0, 14, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   function renderShelter() {
     const { x, y, hp, maxHp } = state.shelter;
-    // Shadow
     ctx.beginPath();
     ctx.ellipse(x + 4, y + 6, SHELTER_RADIUS + 4, SHELTER_RADIUS * 0.85, 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(0,0,0,0.22)";
     ctx.fill();
 
-    // Roof
     ctx.beginPath();
     ctx.arc(x, y, SHELTER_RADIUS, 0, Math.PI * 2);
     ctx.fillStyle = "#8c5b32";
@@ -493,7 +591,6 @@
     ctx.strokeStyle = "#f2c179";
     ctx.stroke();
 
-    // Crossbeam
     ctx.beginPath();
     ctx.moveTo(x - 18, y - 14);
     ctx.lineTo(x + 18, y + 14);
@@ -503,7 +600,6 @@
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // HP bar
     const bw = 64;
     const bh = 7;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
@@ -516,31 +612,97 @@
   function renderNodes() {
     for (const n of state.nodes) {
       const by = n.y + Math.sin(n.bob) * 2;
+      // High-contrast halo separating usable objects from muted background
+      ctx.beginPath();
+      ctx.arc(n.x, by, n.radius + 7, 0, Math.PI * 2);
+      ctx.fillStyle =
+        n.type === "wood"
+          ? "rgba(255, 198, 102, 0.22)"
+          : n.type === "stone"
+            ? "rgba(220, 236, 250, 0.24)"
+            : "rgba(69, 209, 157, 0.26)";
+      ctx.fill();
+
       if (n.type === "wood") {
-        ctx.fillStyle = "#7a4a24";
-        ctx.fillRect(n.x - 12, by - 5, 24, 10);
-        ctx.strokeStyle = "#c99764";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(n.x - 12, by - 5, 24, 10);
+        ctx.fillStyle = "#c97d32";
+        ctx.fillRect(n.x - 13, by - 6, 26, 12);
+        ctx.strokeStyle = "#162026";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(n.x - 13, by - 6, 26, 12);
+        ctx.fillStyle = "#ffdfa3";
+        ctx.fillRect(n.x - 9, by - 3, 18, 3);
       } else if (n.type === "stone") {
         ctx.beginPath();
-        ctx.arc(n.x, by, 11, 0, Math.PI * 2);
-        ctx.fillStyle = "#8a9aa8";
+        ctx.arc(n.x, by, 12, 0, Math.PI * 2);
+        ctx.fillStyle = "#cfdce6";
         ctx.fill();
-        ctx.strokeStyle = "#dce6ee";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#162026";
+        ctx.lineWidth = 2.5;
         ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(n.x - 3, by - 3, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#f4f9fc";
+        ctx.fill();
       } else {
-        ctx.fillStyle = "#2b9c78";
-        ctx.fillRect(n.x - 10, by - 10, 20, 20);
-        ctx.strokeStyle = "#b8f7de";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(n.x - 10, by - 10, 20, 20);
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(n.x - 2, by - 6, 4, 12);
-        ctx.fillRect(n.x - 6, by - 2, 12, 4);
+        ctx.fillStyle = "#20c997";
+        ctx.fillRect(n.x - 11, by - 11, 22, 22);
+        ctx.strokeStyle = "#122126";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(n.x - 11, by - 11, 22, 22);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(n.x - 2, by - 7, 4, 14);
+        ctx.fillRect(n.x - 7, by - 2, 14, 4);
       }
     }
+  }
+
+  function renderTutorialHint() {
+    if (state.mode !== "tutorial") return;
+    const pulse = 0.75 + Math.sin(state.time * 5) * 0.25;
+
+    if (state.tutorialStep === "gather") {
+      const target = state.nodes.find((n) => n.isTutorialTarget) || state.nodes[0];
+      if (!target) return;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 224, 102, ${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, target.radius + 12 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawHintBubble(target.x, target.y - 34, "Walk here to gather");
+      ctx.restore();
+    } else if (state.tutorialStep === "build") {
+      ctx.save();
+      ctx.strokeStyle = `rgba(69, 209, 157, ${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(CENTER_X, CENTER_Y, 64, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      drawHintBubble(CENTER_X, CENTER_Y - 78, "Press [1] to build defense");
+      ctx.restore();
+    }
+  }
+
+  function drawHintBubble(x, y, text) {
+    ctx.font = "bold 13px system-ui, sans-serif";
+    const padX = 10;
+    const w = ctx.measureText(text).width + padX * 2;
+    const h = 26;
+    ctx.fillStyle = "rgba(7, 25, 34, 0.92)";
+    ctx.strokeStyle = "#f4b942";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#eef9fb";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y);
   }
 
   function renderDefenses() {
@@ -580,7 +742,6 @@
     ctx.strokeStyle = "#1b2b33";
     ctx.stroke();
 
-    // Facing indicator
     const fx = x + Math.cos(facing) * 9;
     const fy = y + Math.sin(facing) * 9;
     ctx.beginPath();
@@ -601,6 +762,22 @@
       ctx.strokeRect(-d.radius, -d.radius * 0.5, d.radius * 2, d.radius);
       ctx.restore();
     }
+  }
+
+  function renderPointerReticle() {
+    if (!state.pointer.active || (state.mode !== "prep" && state.mode !== "storm")) return;
+    const { x, y } = state.pointer;
+    ctx.save();
+    ctx.strokeStyle = "rgba(244, 185, 66, 0.75)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.moveTo(x - 12, y);
+    ctx.lineTo(x + 12, y);
+    ctx.moveTo(x, y - 12);
+    ctx.lineTo(x, y + 12);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function renderStormEffects() {
@@ -644,6 +821,8 @@
     renderShelter();
     renderPlayer();
     renderDebris();
+    renderTutorialHint();
+    renderPointerReticle();
     renderStormEffects();
     renderFloatingTexts();
 
@@ -661,10 +840,33 @@
     rafId = window.requestAnimationFrame(gameLoop);
   }
 
-  // Input listeners
+  // Pointer listeners mapped through canvas bounding rectangle
+  canvas.addEventListener("pointermove", (e) => {
+    const pt = mapClientToCanvas(e.clientX, e.clientY);
+    state.pointer.active = true;
+    state.pointer.x = pt.x;
+    state.pointer.y = pt.y;
+    updatePointerReadout();
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    const pt = mapClientToCanvas(e.clientX, e.clientY);
+    state.pointer.active = true;
+    state.pointer.x = pt.x;
+    state.pointer.y = pt.y;
+    state.player.facing = Math.atan2(pt.y - state.player.y, pt.x - state.player.x);
+    updatePointerReadout();
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    state.pointer.active = false;
+    updatePointerReadout();
+  });
+
+  // Keyboard listeners
   window.addEventListener("keydown", (e) => {
     keys.add(e.code);
-    if (state.mode === "prep" || state.mode === "storm") {
+    if (state.mode === "tutorial" || state.mode === "prep" || state.mode === "storm") {
       if (e.code === "Digit1") buildDefense("wall");
       if (e.code === "Digit2") buildDefense("sandbag");
       if (e.code === "Digit3") reinforceShelter();
@@ -677,13 +879,22 @@
 
   startBtn.addEventListener("click", resetGame);
   restartBtn.addEventListener("click", resetGame);
+  retryBtn.addEventListener("click", resetGame);
   buildWallBtn.addEventListener("click", () => buildDefense("wall"));
   buildSandbagBtn.addEventListener("click", () => buildDefense("sandbag"));
   repairBtn.addEventListener("click", reinforceShelter);
 
+  // Expose coordinate helper for corner verification
+  window.ISLAND_STORM_DEBUG = {
+    LOGICAL_W,
+    LOGICAL_H,
+    mapClientToCanvas,
+  };
+
   // Initialize first frame and start loop
   populateInitialNodes();
   createRainDrops();
+  updateHUD();
   rafId = window.requestAnimationFrame(gameLoop);
-  console.log("Island Storm (G0175) initialized.");
+  console.log("Island Storm (G0175) 960x540 playfield initialized.");
 })();
