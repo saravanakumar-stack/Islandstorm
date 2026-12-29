@@ -207,9 +207,10 @@ body {
   color: var(--muted);
 }
 
-.retry-slot {
+  .retry-slot {
   display: flex;
   align-items: center;
+  gap: 6px;
 }
 
 .retry-btn {

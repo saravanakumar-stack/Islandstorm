@@ -16,8 +16,11 @@
 
   // UI elements
   const titleOverlay = document.getElementById("title-overlay");
+  const pauseOverlay = document.getElementById("pause-overlay");
   const endOverlay = document.getElementById("end-overlay");
   const startBtn = document.getElementById("start-btn");
+  const resumeBtn = document.getElementById("resume-btn");
+  const pauseBtn = document.getElementById("pause-btn");
   const restartBtn = document.getElementById("restart-btn");
   const retryBtn = document.getElementById("retry-btn");
   const pointerReadoutEl = document.getElementById("pointer-readout");
@@ -67,6 +70,7 @@
     elapsedTime: 0,
     score: 0,
     hudFrozen: false,
+    paused: false,
     time: 0,
     phaseTimer: PREP_DURATION,
     stormIntensity: 0,
@@ -232,6 +236,7 @@
     state.elapsedTime = 0;
     state.score = 0;
     state.hudFrozen = false;
+    state.paused = false;
     state.time = 0;
     state.phaseTimer = PREP_DURATION;
     state.stormIntensity = 0;
@@ -257,7 +262,16 @@
     createRainDrops();
 
     titleOverlay.classList.add("hidden");
+    pauseOverlay.classList.add("hidden");
     endOverlay.classList.add("hidden");
+    updateHUD();
+  }
+
+  function togglePause() {
+    if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") return;
+    state.paused = !state.paused;
+    pauseOverlay.classList.toggle("hidden", !state.paused);
+    if (state.paused) clearHeldInputs();
     updateHUD();
   }
 
@@ -419,6 +433,10 @@
     state.waveOffset += dt * (state.mode === "storm" ? 2.4 : 0.9);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
     state.lightningFlash = Math.max(0, state.lightningFlash - dt * 2.8);
+
+    if (state.paused) {
+      return;
+    }
 
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") {
       return;
@@ -1019,6 +1037,7 @@
     retry: () => {
       resetGame();
     },
+    pause: () => togglePause(),
     buildWall: () => buildDefense("wall"),
     buildStone: () => buildDefense("sandbag"),
     reinforce: () => reinforceShelter(),
@@ -1051,6 +1070,13 @@
       return;
     }
 
+    if (e.code === "KeyP" || e.code === "Escape") {
+      dispatchAction("pause");
+      return;
+    }
+
+    if (state.paused) return;
+
     if (state.mode === "tutorial" || state.mode === "prep" || state.mode === "storm") {
       if (e.code === "Digit1") dispatchAction("buildWall");
       if (e.code === "Digit2") dispatchAction("buildStone");
@@ -1070,6 +1096,8 @@
 
   // Pointer bindings mapped to the exact same actions
   startBtn.addEventListener("click", () => dispatchAction("start"));
+  resumeBtn.addEventListener("click", () => dispatchAction("pause"));
+  pauseBtn.addEventListener("click", () => dispatchAction("pause"));
   restartBtn.addEventListener("click", () => dispatchAction("retry"));
   retryBtn.addEventListener("click", () => dispatchAction("retry"));
   buildWallBtn.addEventListener("click", () => dispatchAction("buildWall"));

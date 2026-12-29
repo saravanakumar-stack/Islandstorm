@@ -57,6 +57,16 @@
           </div>
         </div>
 
+        <!-- Pause Overlay -->
+        <div id="pause-overlay" class="overlay hidden">
+          <div class="panel">
+            <p class="eyebrow">PAUSED</p>
+            <h2>GAME PAUSED</h2>
+            <p class="subtitle">Take a breather before the storm intensifies.</p>
+            <button id="resume-btn" class="primary-btn" type="button">Resume</button>
+          </div>
+        </div>
+
         <!-- End Overlay -->
         <div id="end-overlay" class="overlay hidden">
           <div class="panel">
@@ -94,6 +104,7 @@
       </div>
 
       <div class="retry-slot">
+        <button id="pause-btn" class="retry-btn" type="button">[P] Pause</button>
         <button id="retry-btn" class="retry-btn" type="button">[R] Retry</button>
       </div>
     </footer>
