@@ -385,6 +385,24 @@
   function buildDefense(kind) {
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") return;
 
+    const aimX = state.pointer.active ? state.pointer.x : state.player.x;
+    const aimY = state.pointer.active ? state.pointer.y : state.player.y;
+    const angle = Math.atan2(aimY - CENTER_Y, aimX - CENTER_X);
+    const ringRadius = 64 + (state.defenses.length % 2) * 18;
+    const dx = CENTER_X + Math.cos(angle) * ringRadius;
+    const dy = CENTER_Y + Math.sin(angle) * ringRadius;
+
+    // Level 2-only rule: competing wind lanes block fragile Wood Walls; Stone Barriers hold
+    if (state.level === 2 && kind === "wall") {
+      const inWindLane = state.windLanes.some(
+        (lane) => Math.abs(dy - lane.y) <= lane.height / 2 + 12
+      );
+      if (inWindLane) {
+        addFloatingText(dx, dy - 18, "Gusts! Use Stone [2]", "#ef5d58");
+        return false;
+      }
+    }
+
     if (kind === "wall") {
       if (state.resources.wood < 3) {
         addFloatingText(state.player.x, state.player.y - 22, "Need 3 Wood", "#ef5d58");
@@ -400,13 +418,6 @@
     } else {
       return false;
     }
-
-    const aimX = state.pointer.active ? state.pointer.x : state.player.x;
-    const aimY = state.pointer.active ? state.pointer.y : state.player.y;
-    const angle = Math.atan2(aimY - CENTER_Y, aimX - CENTER_X);
-    const ringRadius = 64 + (state.defenses.length % 2) * 18;
-    const dx = CENTER_X + Math.cos(angle) * ringRadius;
-    const dy = CENTER_Y + Math.sin(angle) * ringRadius;
 
     state.defenses.push({
       kind,
