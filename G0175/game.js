@@ -77,6 +77,11 @@
     },
   };
 
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   // Game constants tuned for 960x540 logical playfield
   const TOTAL_PHASES = 20;
   const PREP_DURATION = 45;
@@ -431,6 +436,7 @@
       radius: kind === "wall" ? 18 : 20,
       hp: kind === "wall" ? 45 : 75,
       maxHp: kind === "wall" ? 45 : 75,
+      buildAnim: prefersReducedMotion ? 1 : 0,
     });
 
     state.stats.defensesBuilt += 1;
@@ -1005,20 +1011,26 @@
 
   function renderDefenses() {
     for (const def of state.defenses) {
+      if (def.buildAnim < 1) {
+        def.buildAnim = prefersReducedMotion ? 1 : Math.min(1, def.buildAnim + 0.08);
+      }
+      const scale = prefersReducedMotion ? 1 : 0.75 + 0.25 * def.buildAnim;
+
       ctx.save();
       ctx.translate(def.x, def.y);
+      ctx.scale(scale, scale);
       ctx.rotate(def.angle + Math.PI / 2);
       if (def.kind === "wall") {
         ctx.fillStyle = "#9c6631";
         ctx.fillRect(-18, -7, 36, 14);
-        ctx.strokeStyle = "#f2c179";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = def.buildAnim < 1 ? "#ffd166" : "#f2c179";
+        ctx.lineWidth = def.buildAnim < 1 ? 3 : 2;
         ctx.strokeRect(-18, -7, 36, 14);
       } else {
         ctx.fillStyle = "#7c8d9c";
         ctx.fillRect(-20, -8, 40, 16);
-        ctx.strokeStyle = "#d9e4ec";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = def.buildAnim < 1 ? "#45d19d" : "#d9e4ec";
+        ctx.lineWidth = def.buildAnim < 1 ? 3 : 2;
         ctx.strokeRect(-20, -8, 40, 16);
       }
       ctx.restore();
@@ -1112,7 +1124,7 @@
 
   function render() {
     ctx.save();
-    if (state.screenShake > 0.2) {
+    if (!prefersReducedMotion && state.screenShake > 0.2) {
       const sx = (Math.random() - 0.5) * state.screenShake * 1.5;
       const sy = (Math.random() - 0.5) * state.screenShake * 1.5;
       ctx.translate(sx, sy);
