@@ -459,7 +459,23 @@
     updateHUD();
   }
 
-  function finishGame(victory) {
+  function evaluateVictory() {
+    if (state.shelter.hp <= 0) {
+      return { ok: false, reason: "Shelter was breached by the storm." };
+    }
+    if (state.resources.supplies < 1) {
+      return { ok: false, reason: "Not enough supplies secured before storm end (need at least 1)." };
+    }
+    if (state.stats.defensesBuilt < 1) {
+      return { ok: false, reason: "No defenses were built to protect the shelter." };
+    }
+    return { ok: true, reason: "All survival conditions met." };
+  }
+
+  function finishGame(victory, failureReason = "") {
+    // Ensure only one final result ever appears per run
+    if (state.mode === "victory" || state.mode === "gameover") return;
+
     updateHUD();
     state.hudFrozen = true;
     state.mode = victory ? "victory" : "gameover";
@@ -476,9 +492,10 @@
         nextLevelBtn.classList.toggle("hidden", state.level >= 2);
       }
     } else {
-      endEyebrowEl.textContent = "SHELTER BREACHED";
+      endEyebrowEl.textContent = "OBJECTIVE FAILED";
       endTitleEl.textContent = "LOST TO THE STORM";
-      endSummaryEl.textContent = "The gale tore through your defenses. Try gathering faster before landfall.";
+      endSummaryEl.textContent =
+        failureReason || "The gale tore through your defenses. Try gathering faster before landfall.";
       if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
     }
 
@@ -652,7 +669,8 @@
 
       if (state.phaseTimer <= 0) {
         if (state.currentPhase >= TOTAL_PHASES) {
-          finishGame(true);
+          const check = evaluateVictory();
+          finishGame(check.ok, check.reason);
           return;
         }
         state.currentPhase += 1;
