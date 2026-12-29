@@ -290,13 +290,19 @@
     if (state.mode !== "tutorial" && state.mode !== "prep" && state.mode !== "storm") return;
 
     if (kind === "wall") {
-      if (state.resources.wood < 3) return;
+      if (state.resources.wood < 3) {
+        addFloatingText(state.player.x, state.player.y - 22, "Need 3 Wood", "#ef5d58");
+        return false;
+      }
       state.resources.wood -= 3;
     } else if (kind === "sandbag") {
-      if (state.resources.stone < 2) return;
+      if (state.resources.stone < 2) {
+        addFloatingText(state.player.x, state.player.y - 22, "Need 2 Stone", "#ef5d58");
+        return false;
+      }
       state.resources.stone -= 2;
     } else {
-      return;
+      return false;
     }
 
     const aimX = state.pointer.active ? state.pointer.x : state.player.x;
@@ -327,6 +333,7 @@
       addFloatingText(CENTER_X, CENTER_Y - 58, "Tutorial Complete! Prep Begins", "#45d19d");
     }
     updateHUD();
+    return true;
   }
 
   function reinforceShelter() {
